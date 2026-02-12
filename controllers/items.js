@@ -4,42 +4,64 @@ const uploadFile = require("../utlls/uploadFile");
 const create = async (req, res) => {
   try {
     const { title, description, price, categoryId } = req.body;
-    const path = req?.file?.path;
+    const files = req?.files;
 
     if (!title || !description || !price || !categoryId) {
       return res.status(400).json({ message: "All fields are required" });
     }
 
-    if (!path) {
-      return res.status(400).json({ message: "Failed to get photo" });
+    console.log(files);
+
+    if (!files || files.length === 0) {
+      return res
+        .status(400)
+        .json({ message: "At least one image is required" });
     }
 
-    uploadFile(path, `avatar${Date.now()}`).then(async (path) => {
-      const item = await prisma.product.create({
-        data: {
-          title,
-          description,
-          price: +price,
-          imageUrl: path,
-          createdBy: {
-            connect: {
-              id: req.user.id,
-            },
-          },
-          Category: {
-            connect: {
-              id: +categoryId,
-            },
+    const item = await prisma.product.create({
+      data: {
+        title,
+        description,
+        price: +price,
+        createdBy: {
+          connect: {
+            id: req.user.id,
           },
         },
-      });
-
-      if (!item) {
-        return res.status(404).json({ message: "Failed to create item" });
-      }
-
-      res.status(201).json(item);
+        Category: {
+          connect: {
+            id: +categoryId,
+          },
+        },
+      },
+      include: {
+        productImages: true,
+      },
     });
+
+    for (const file of req.files) {
+      try {
+        const uploaded = await uploadFile(
+          file.path,
+          undefined,
+          "product_attachments"
+        );
+
+        console.log(uploaded);
+
+        await prisma.productImage.create({
+          data: {
+            productId: item.id,
+            url: uploaded.url,
+          },
+        });
+      } catch (error) {
+        console.log(`${error}`);
+        return res.status(500).json({ message: "Could not send image" });
+      }
+    }
+
+    res.status(200).json(item);
   } catch (error) {
     console.log(error);
 
@@ -69,6 +91,7 @@ const getAll = async (req, res) => {
       include: {
         reviews: true,
         Category: true,
+        productImages: true
       },
     });
 
